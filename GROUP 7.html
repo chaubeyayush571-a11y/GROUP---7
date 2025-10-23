@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Portfolio Optimization & Risk Analysis</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load Chart.js for graphing the Efficient Frontier and CAL -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@3.7.1/dist/chart.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        'primary': '#1D4ED8', // Blue 700
+                        'secondary': '#FBBF24', // Amber 400
+                        'bg-dark': '#0F172A', // Slate 900
+                        'card-dark': '#1E293B', // Slate 800
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        .results-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+        .results-scroll::-webkit-scrollbar-thumb { background-color: #475569; border-radius: 4px; }
+        .results-scroll::-webkit-scrollbar-track { background: #0F172A; }
+        /* Chart specific styling */
+        #portfolioChart { background: #1E293B; border-radius: 0.75rem; padding: 1rem; }
+    </style>
+</head>
+<body class="bg-bg-dark text-gray-100 font-sans min-h-screen p-4">
+
+    <div id="app" class="max-w-7xl mx-auto">
+
+        <!-- Header -->
+        <header class="text-center py-6 md:py-8 mb-8 bg-card-dark rounded-xl shadow-2xl border border-primary/30">
+            <h1 class="text-3xl md:text-5xl font-extrabold text-primary mb-2 tracking-tight">
+                Portfolio Optimization & Risk Analysis
+            </h1>
+            <p class="text-sm md:text-lg text-secondary font-medium">
+                Team: Aaditya Pareek, Nisha Sharma, Ayush Chaubey
+            </p>
+        </header>
+
+        <!-- Main Content Area -->
+        <main class="grid lg:grid-cols-3 gap-6">
+
+            <!-- Control Panel (Input) -->
+            <section class="lg:col-span-1 bg-card-dark p-6 rounded-xl shadow-lg h-fit sticky top-4 border border-gray-700">
+                <h2 class="text-2xl font-bold mb-4 border-b pb-2 border-primary/50 text-white">Data & Parameters</h2>
+
+                <div class="space-y-6">
+                    <!-- CSV Upload -->
+                    <div>
+                        <label for="csvFile" class="block text-sm font-medium text-gray-300 mb-1">Upload Combined Price Data CSV</label>
+                        <input type="file" id="csvFile" accept=".csv" class="w-full text-sm text-gray-300 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-primary/20 file:text-primary hover:file:bg-primary/30" />
+                        <p class="text-xs text-gray-500 mt-1">Must contain Date, Asset 1 Price, Asset 2 Price, Market Price.</p>
+                    </div>
+
+                    <!-- Weights Input -->
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label for="weight1" class="block text-sm font-medium text-gray-300">Asset 1 Weight (%)</label>
+                            <input type="number" id="weight1" value="50" min="0" max="100" class="mt-1 w-full p-2 rounded-lg bg-gray-700 border border-gray-600 focus:ring-primary focus:border-primary text-white" oninput="updateWeight2(this.value)">
+                        </div>
+                        <div>
+                            <label for="weight2" class="block text-sm font-medium text-gray-300">Asset 2 Weight (%)</label>
+                            <input type="number" id="weight2" value="50" disabled class="mt-1 w-full p-2 rounded-lg bg-gray-700 border border-gray-600 text-gray-400 cursor-not-allowed">
+                            <p class="text-xs text-gray-500 mt-1">W2 = 100 - W1</p>
+                        </div>
+                    </div>
+
+                    <!-- Risk-Free Rate Input -->
+                    <div>
+                        <label for="riskFreeRate" class="block text-sm font-medium text-gray-300">Annual Risk-Free Rate (%)</label>
+                        <input type="number" id="riskFreeRate" value="3.0" min="0" step="0.1" class="mt-1 w-full p-2 rounded-lg bg-gray-700 border border-gray-600 focus:ring-primary focus:border-primary text-white">
+                        <p class="text-xs text-gray-500 mt-1">Used for Sharpe Ratio and CAL. (e.g., 3.0 for 3%)</p>
+                    </div>
+
+                    <button id="analyzeButton" onclick="startAnalysis()"
+                        class="w-full py-3 px-6 bg-primary text-white font-semibold rounded-lg shadow-md hover:bg-primary/80 transition duration-300 disabled:opacity-50"
+                        disabled>
+                        Run Full Portfolio Analysis
+                    </button>
+                </div>
+
+                <!-- Status/Error Message Box -->
+                <div id="statusMessage" class="mt-6 p-4 rounded-lg text-sm transition-all duration-500" style="display: none;"></div>
+            </section>
+
+            <!-- Results Display Area -->
+            <section class="lg:col-span-2 bg-card-dark p-6 rounded-xl shadow-lg results-scroll border border-gray-700">
+                <h2 class="text-2xl font-bold mb-4 border-b pb-2 border-secondary/50 text-white">Analysis Results</h2>
+
+                <!-- Loading/Initial State -->
+                <div id="initialState" class="text-center py-12 text-gray-500">
+                    Upload a CSV file and set your parameters to view the analysis.
+                </div>
+
+                <!-- Portfolio Optimization Graph -->
+                <div id="optimizationGraph" style="display: none;">
+                    <h3 class="text-xl font-semibold mb-3 text-secondary">1. Portfolio Optimization: Efficient Frontier & CAL</h3>
+                    <div class="relative h-96">
+                        <canvas id="portfolioChart"></canvas>
+                    </div>
+                    <p class="text-sm text-gray-400 mt-2 mb-8">
+                        The **Efficient Frontier (Blue Line)** shows the best possible risk-return trade-offs. The **Capital Allocation Line (CAL)** shows the benefit of mixing the **Optimal Portfolio (Green Star)** with the risk-free asset.
+                    </p>
+                </div>
+                
+                <!-- Specific Portfolio Statistics Table -->
+                <div id="specificPortfoliosTable" style="display: none;" class="mt-8">
+                    <h3 class="text-xl font-semibold mb-3 text-secondary">2. 15 Specific Portfolio Statistics (Annualized)</h3>
+                    <div class="overflow-x-auto mb-8">
+                        <table class="min-w-full divide-y divide-gray-700 rounded-lg overflow-hidden">
+                            <thead class="bg-primary/20">
+                                <tr>
+                                    <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider">#</th>
+                                    <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider">Asset 1 Weight</th>
+                                    <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider">Asset 2 Weight</th>
+                                    <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider">Return ($R_p$)</th>
+                                    <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider">Risk ($\sigma_p$)</th>
+                                    <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider">Sharpe Ratio</th>
+                                </tr>
+                            </thead>
+                            <tbody id="specificPortfoliosBody" class="divide-y divide-gray-800">
+                                <!-- Specific portfolio data rows will be injected here -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Portfolio Analysis Metrics for Custom Portfolio -->
+                <div id="portfolioAnalysis" style="display: none;">
+                    <h3 class="text-xl font-semibold mb-3 text-secondary">3. Your Custom Portfolio Performance (Annualized)</h3>
+                    <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
+                        <div class="p-4 bg-gray-800 rounded-lg shadow-md border border-gray-700">
+                            <p class="text-gray-400 text-sm">Return ($R_p$)</p>
+                            <p id="portReturn" class="text-2xl font-extrabold text-green-400 mt-1"></p>
+                        </div>
+                        <div class="p-4 bg-gray-800 rounded-lg shadow-md border border-gray-700">
+                            <p class="text-gray-400 text-sm">Risk ($\sigma_p$ / Volatility)</p>
+                            <p id="portRisk" class="text-2xl font-extrabold text-red-400 mt-1"></p>
+                        </div>
+                        <div class="p-4 bg-gray-800 rounded-lg shadow-md border border-gray-700">
+                            <p class="text-gray-400 text-sm">Portfolio Beta ($\beta_p$)</p>
+                            <p id="portfolioBeta" class="text-2xl font-bold text-blue-400 mt-1"></p>
+                        </div>
+                    </div>
+                    <!-- Risk Matrix for Custom Portfolio -->
+                    <h3 class="text-xl font-semibold mb-3 text-secondary">4. Your Custom Portfolio Risk Matrix</h3>
+                    <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                        <div class="p-4 bg-gray-800 rounded-lg shadow-md border border-gray-700">
+                            <p class="text-gray-400 text-sm">Sharpe Ratio</p>
+                            <p id="sharpeRatio" class="text-2xl font-bold text-blue-400 mt-1"></p>
+                        </div>
+                        <div class="p-4 bg-gray-800 rounded-lg shadow-md border border-gray-700">
+                            <p class="text-gray-400 text-sm">Treynor Ratio</p>
+                            <p id="treynorRatio" class="text-2xl font-bold text-blue-400 mt-1"></p>
+                        </div>
+                        <div class="p-4 bg-gray-800 rounded-lg shadow-md border border-gray-700">
+                            <p class="text-gray-400 text-sm">Jensen's Alpha</p>
+                            <p id="jensensAlpha" class="text-2xl font-bold text-blue-400 mt-1"></p>
+                        </div>
+                        <div class="p-4 bg-gray-800 rounded-lg shadow-md border border-gray-700">
+                            <p class="text-gray-400 text-sm">M-Squared ($M^2$)</p>
+                            <p id="mSquared" class="text-2xl font-bold text-blue-400 mt-1"></p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Descriptive Statistics Table -->
+                <div id="descriptiveStats" style="display: none;" class="mt-8">
+                    <h3 class="text-xl font-semibold mb-3 text-secondary">5. Descriptive Statistical Analysis (Daily Returns)</h3>
+                    <div class="overflow-x-auto mb-8">
+                        <table class="min-w-full divide-y divide-gray-700 rounded-lg overflow-hidden">
+                            <thead class="bg-primary/20">
+                                <tr>
+                                    <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider">Metric</th>
+                                    <th id="asset1Header" class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider">Asset 1</th>
+                                    <th id="asset2Header" class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider">Asset 2</th>
+                                    <th id="marketHeader" class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider">Market Index</th>
+                                </tr>
+                            </thead>
+                            <tbody id="descriptiveBody" class="divide-y divide-gray-800">
+                                <!-- Data rows will be injected here -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+            </section>
+        </main>
+    </div>
+
+    <script>
+        // --- CONSTANTS AND GLOBAL VARIABLES ---
+        const ANNUALIZATION_FACTOR = 252; // Trading days per year
+        const NUM_SPECIFIC_PORTFOLIOS = 15; // The required number of portfolios for the table
+        let chartInstance = null; // Global variable for Chart.js instance
+
+        // --- DOM Elements ---
+        const csvFile = document.getElementById('csvFile');
+        const analyzeButton = document.getElementById('analyzeButton');
+        const weight1Input = document.getElementById('weight1');
+        const weight2Input = document.getElementById('weight2');
+        const riskFreeRateInput = document.getElementById('riskFreeRate');
+        const statusMessage = document.getElementById('statusMessage');
+        const descriptiveBody = document.getElementById('descriptiveBody');
+        const initialState = document.getElementById('initialState');
+        const descriptiveStatsDiv = document.getElementById('descriptiveStats');
+        const portfolioAnalysisDiv = document.getElementById('portfolioAnalysis');
+        const optimizationGraphDiv = document.getElementById('optimizationGraph');
+        const specificPortfoliosTableDiv = document.getElementById('specificPortfoliosTable');
+
+        // --- Utility Functions ---
+
+        const updateWeight2 = (w1Value) => {
+            const w1 = parseFloat(w1Value);
+            if (!isNaN(w1) && w1 >= 0 && w1 <= 100) {
+                weight2Input.value = (100 - w1).toFixed(0);
+            } else {
+                weight2Input.value = '';
+            }
+        };
+
+        const formatPercent = (value, decimals = 4) => (value * 100).toFixed(decimals) + '%';
+        const formatDecimal = (value, decimals = 4) => value.toFixed(decimals);
+
+        const showStatus = (message, type = 'info') => {
+            statusMessage.textContent = message;
+            statusMessage.style.display = 'block';
+            statusMessage.className = `mt-6 p-4 rounded-lg text-sm transition-all duration-500`;
+            if (type === 'error') {
+                statusMessage.classList.add('bg-red-900/50', 'text-red-300', 'border', 'border-red-700');
+            } else if (type === 'success') {
+                statusMessage.classList.add('bg-green-900/50', 'text-green-300', 'border', 'border-green-700');
+            } else { // info
+                statusMessage.classList.add('bg-primary/20', 'text-primary', 'border', 'border-primary/50');
+            }
+        };
+
+        // Enable button when file is selected
+        csvFile.addEventListener('change', () => {
+            analyzeButton.disabled = csvFile.files.length === 0;
+            statusMessage.style.display = 'none';
+        });
+        
+        weight1Input.addEventListener('input', (e) => updateWeight2(e.target.value));
+        window.updateWeight2 = updateWeight2; // Expose to HTML for inline calls
+
+        // --- Core Statistical Functions ---
+
+        const calculateMean = (data) => data.reduce((sum, val) => sum + val, 0) / data.length;
+
+        const calculateStdDev = (data, mean) => {
+            if (data.length <= 1) return 0;
+            const variance = data.reduce((sum, val) => sum + Math.pow(val - mean, 2), 0) / (data.length - 1);
+            return Math.sqrt(variance);
+        };
+
+        const calculateSkewness = (data, mean, stdDev) => {
+            if (data.length < 3 || stdDev === 0) return 0;
+            const N = data.length;
+            const cubedDiffSum = data.reduce((sum, val) => sum + Math.pow(val - mean, 3), 0);
+            const moment3 = cubedDiffSum / N;
+            return moment3 / Math.pow(stdDev, 3);
+        };
+
+        const calculateKurtosis = (data, mean, stdDev) => {
+            if (data.length < 4 || stdDev === 0) return 0;
+            const N = data.length;
+            const quadDiffSum = data.reduce((sum, val) => sum + Math.pow(val - mean, 4), 0);
+            const moment4 = quadDiffSum / N;
+            return (moment4 / Math.pow(stdDev, 4)) - 3;
+        };
+
+        const calculateCovariance = (dataA, dataB, meanA, meanB) => {
+            if (dataA.length !== dataB.length || dataA.length <= 1) return 0;
+            const N = dataA.length;
+            let sumProduct = 0;
+            for (let i = 0; i < N; i++) {
+                sumProduct += (dataA[i] - meanA) * (dataB[i] - meanB);
+            }
+            return sumProduct / (N - 1);
+        };
+
+        // --- Data Handling & Parsing ---
+
+        const parseCSV = (csvText) => {
+            const lines = csvText.trim().split('\n').filter(line => line.trim() !== '');
+            if (lines.length < 2) throw new Error("CSV file must contain a header and at least one row of data.");
+
+            const headers = lines[0].split(',').map(h => h.trim().replace(/"/g, ''));
+            const dataRows = lines.slice(1).map(line => line.split(',').map(val => val.trim().replace(/"/g, '')));
+
+            if (headers.length < 4) {
+                throw new Error(`Expected at least 4 columns (Date, Asset 1, Asset 2, Market Index), but found ${headers.length}.`);
+            }
+
+            const asset1Prices = [];
+            const asset2Prices = [];
+            const marketPrices = [];
+
+            dataRows.forEach(row => {
+                // Ensure to handle the comma removal from numbers as discussed in previous interaction
+                const cleanPrice = (val) => parseFloat(val.replace(/,/g, ''));
+
+                if (row.length >= 4) {
+                    // Prices are expected in columns 1, 2, 3 (index 1, 2, 3)
+                    asset1Prices.push(cleanPrice(row[1]));
+                    asset2Prices.push(cleanPrice(row[2]));
+                    marketPrices.push(cleanPrice(row[3]));
+                }
+            });
+
+            const getReturns = (prices) => {
+                const returns = [];
+                for (let i = 1; i < prices.length; i++) {
+                    const priceToday = prices[i];
+                    const priceYesterday = prices[i - 1];
+                    if (!isNaN(priceToday) && !isNaN(priceYesterday) && priceYesterday !== 0) {
+                        returns.push((priceToday / priceYesterday) - 1);
+                    }
+                }
+                return returns;
+            };
+
+            const returns = {
+                asset1: getReturns(asset1Prices.filter(p => !isNaN(p))),
+                asset2: getReturns(asset2Prices.filter(p => !isNaN(p))),
+                market: getReturns(marketPrices.filter(p => !isNaN(p))),
+            };
+
+            // Ensure return arrays are of the same length
+            const minLength = Math.min(returns.asset1.length, returns.asset2.length, returns.market.length);
+            returns.asset1 = returns.asset1.slice(0, minLength);
+            returns.asset2 = returns.asset2.slice(0, minLength);
+            returns.market = returns.market.slice(0, minLength);
+
+            return {
+                returns,
+                headers: {
+                    asset1: headers[1],
+                    asset2: headers[2],
+                    market: headers[3]
+                }
+            };
+        };
+
+        // --- Portfolio Metrics Calculation ---
+
+        const calculateDescriptiveStats = (returns) => {
+            const results = {};
+            for (const key in returns) {
+                const data = returns[key];
+                const mean = calculateMean(data);
+                const stdDev = calculateStdDev(data, mean);
+
+                results[key] = {
+                    mean: mean,
+                    stdDev: stdDev,
+                    skewness: calculateSkewness(data, mean, stdDev),
+                    kurtosis: calculateKurtosis(data, mean, stdDev),
+                };
+            }
+            return results;
+        };
+        
+        // Generalized function to calculate portfolio point for any weight
+        const generatePortfolioPoint = (w1, r1, r2, rm, descStats, R_f_annual) => {
+            const w2 = 1 - w1;
+            const meanR1 = descStats.asset1.mean;
+            const meanR2 = descStats.asset2.mean;
+            const stdDev1 = descStats.asset1.stdDev;
+            const stdDev2 = descStats.asset2.stdDev;
+            const meanRm = descStats.market.mean;
+            const stdDevM = descStats.market.stdDev;
+            const varianceM = stdDevM**2;
+
+            // 1. Portfolio Return (Annualized)
+            const meanRpDaily = (meanR1 * w1) + (meanR2 * w2);
+            const Rp = meanRpDaily * ANNUALIZATION_FACTOR;
+
+            // 2. Portfolio Risk (Annualized)
+            const cov12 = calculateCovariance(r1, r2, meanR1, meanR2);
+            const varianceP = (w1**2 * stdDev1**2) + (w2**2 * stdDev2**2) + (2 * w1 * w2 * cov12);
+            const stdDevP_daily = Math.sqrt(varianceP);
+            const stdDevP_annual = stdDevP_daily * Math.sqrt(ANNUALIZATION_FACTOR);
+
+            // 3. Portfolio Beta (required for Treynor/Alpha)
+            const cov1M = calculateCovariance(r1, rm, meanR1, meanRm);
+            const beta1 = varianceM !== 0 ? cov1M / varianceM : 0;
+            const cov2M = calculateCovariance(r2, rm, meanR2, meanRm);
+            const beta2 = varianceM !== 0 ? cov2M / varianceM : 0;
+            const betaP = (w1 * beta1) + (w2 * beta2);
+
+            // 4. Performance Metrics (Annualized)
+            const Rm = meanRm * ANNUALIZATION_FACTOR;
+            const sharpeRatio = stdDevP_annual !== 0 ? (Rp - R_f_annual) / stdDevP_annual : 0;
+            const treynorRatio = betaP !== 0 ? (Rp - R_f_annual) / betaP : 0;
+            const requiredReturn = R_f_annual + betaP * (Rm - R_f_annual);
+            const jensensAlpha = Rp - requiredReturn;
+            const marketStdDevAnnual = stdDevM * Math.sqrt(ANNUALIZATION_FACTOR);
+            const mSquared = sharpeRatio * marketStdDevAnnual + R_f_annual;
+
+
+            return {
+                w1, w2,
+                Rp,
+                stdDevP_annual,
+                betaP,
+                sharpeRatio,
+                treynorRatio,
+                jensensAlpha,
+                mSquared,
+            };
+        };
+
+        const calculateEfficientFrontier = (returns, descriptiveStats, R_f_annual) => {
+            const r1 = returns.asset1;
+            const r2 = returns.asset2;
+            const rm = returns.market;
+            const points = [];
+            let optimalPortfolio = { sharpeRatio: -Infinity };
+            const STEPS = 100;
+
+            for (let i = 0; i <= STEPS; i++) {
+                const w1 = i / STEPS; // w1 from 0 to 1
+                const point = generatePortfolioPoint(w1, r1, r2, rm, descriptiveStats, R_f_annual);
+                
+                // Store the point for the frontier
+                points.push(point);
+
+                // Check for Optimal Portfolio (Max Sharpe)
+                if (point.sharpeRatio > optimalPortfolio.sharpeRatio) {
+                    optimalPortfolio = point;
+                }
+            }
+            
+            // Find Minimum Volatility Portfolio
+            let minVolPortfolio = points[0];
+            for (const p of points) {
+                if (p.stdDevP_annual < minVolPortfolio.stdDevP_annual) {
+                    minVolPortfolio = p;
+                }
+            }
+
+            // Filter points to be only on the efficient part (above min-vol)
+            const efficientPoints = points.filter(p => p.stdDevP_annual >= minVolPortfolio.stdDevP_annual || p.Rp >= minVolPortfolio.Rp);
+
+
+            return { points, optimalPortfolio, minVolPortfolio };
+        };
+
+        const calculateSpecificPortfolios = (returns, descriptiveStats, R_f_annual) => {
+            const specificPoints = [];
+            // Calculate step size to get 15 equally spaced weights from 0 to 1
+            const step = 1 / (NUM_SPECIFIC_PORTFOLIOS - 1); 
+
+            for (let i = 0; i < NUM_SPECIFIC_PORTFOLIOS; i++) {
+                const w1 = i * step; 
+                // Ensure the last weight is exactly 1.0 (100%) due to floating point precision
+                const finalW1 = (i === NUM_SPECIFIC_PORTFOLIOS - 1) ? 1.0 : w1;
+                const point = generatePortfolioPoint(finalW1, returns.asset1, returns.asset2, returns.market, descriptiveStats, R_f_annual);
+                specificPoints.push(point);
+            }
+            return specificPoints;
+        };
+
+        // --- UI Rendering ---
+
+        const displayDescriptiveStats = (stats, headers) => {
+            document.getElementById('asset1Header').textContent = headers.asset1;
+            document.getElementById('asset2Header').textContent = headers.asset2;
+            document.getElementById('marketHeader').textContent = headers.market;
+
+            const metrics = [
+                { name: 'Mean Return (Daily)', key: 'mean', formatter: formatPercent },
+                { name: 'Std Deviation (Volatility - Daily)', key: 'stdDev', formatter: formatPercent },
+                { name: 'Skewness', key: 'skewness', formatter: formatDecimal },
+                { name: 'Excess Kurtosis', key: 'kurtosis', formatter: formatDecimal },
+            ];
+
+            descriptiveBody.innerHTML = metrics.map(metric => `
+                <tr class="hover:bg-gray-700 transition duration-150">
+                    <td class="px-4 py-3 whitespace-nowrap font-medium text-primary">${metric.name}</td>
+                    <td class="px-4 py-3 whitespace-nowrap text-gray-300">${metric.formatter(stats.asset1[metric.key])}</td>
+                    <td class="px-4 py-3 whitespace-nowrap text-gray-300">${metric.formatter(stats.asset2[metric.key])}</td>
+                    <td class="px-4 py-3 whitespace-nowrap text-gray-300">${metric.formatter(stats.market[metric.key])}</td>
+                </tr>
+            `).join('');
+        };
+
+        const displaySpecificPortfolios = (specificPoints) => {
+            const tableBody = document.getElementById('specificPortfoliosBody');
+            tableBody.innerHTML = specificPoints.map((p, index) => `
+                <tr class="hover:bg-gray-700 transition duration-150 ${index % 2 === 0 ? 'bg-gray-800' : 'bg-gray-700/50'}">
+                    <td class="px-4 py-2 whitespace-nowrap text-primary font-medium">${index + 1}</td>
+                    <td class="px-4 py-2 whitespace-nowrap text-gray-300">${formatPercent(p.w1, 2)}</td>
+                    <td class="px-4 py-2 whitespace-nowrap text-gray-300">${formatPercent(p.w2, 2)}</td>
+                    <td class="px-4 py-2 whitespace-nowrap text-green-400">${formatPercent(p.Rp, 2)}</td>
+                    <td class="px-4 py-2 whitespace-nowrap text-red-400">${formatPercent(p.stdDevP_annual, 2)}</td>
+                    <td class="px-4 py-2 whitespace-nowrap text-blue-400">${formatDecimal(p.sharpeRatio, 4)}</td>
+                </tr>
+            `).join('');
+            specificPortfoliosTableDiv.style.display = 'block';
+        };
+
+
+        const displayPortfolioMetrics = (metrics) => {
+            document.getElementById('portReturn').textContent = formatPercent(metrics.Rp);
+            document.getElementById('portRisk').textContent = formatPercent(metrics.stdDevP_annual);
+            document.getElementById('portfolioBeta').textContent = formatDecimal(metrics.betaP);
+
+            // Risk Matrix
+            document.getElementById('sharpeRatio').textContent = formatDecimal(metrics.sharpeRatio);
+            document.getElementById('treynorRatio').textContent = formatDecimal(metrics.treynorRatio);
+            document.getElementById('jensensAlpha').textContent = formatPercent(metrics.jensensAlpha);
+            document.getElementById('mSquared').textContent = formatPercent(metrics.mSquared);
+
+            // Show results sections
+            initialState.style.display = 'none';
+            descriptiveStatsDiv.style.display = 'block';
+            portfolioAnalysisDiv.style.display = 'block';
+            optimizationGraphDiv.style.display = 'block';
+        };
+
+        const renderChart = (frontierData, optimalPortfolio, customPortfolio, R_f_annual) => {
+            if (chartInstance) {
+                chartInstance.destroy();
+            }
+
+            const ctx = document.getElementById('portfolioChart').getContext('2d');
+            
+            // Generate CAL points
+            const calX1 = 0;
+            const calY1 = R_f_annual;
+            const calX2 = optimalPortfolio.stdDevP_annual * 2; // Extend CAL far enough
+            const calY2 = calY1 + optimalPortfolio.sharpeRatio * calX2;
+            
+            // Prepare data points for Chart.js
+            const frontierPoints = frontierData.map(p => ({
+                x: p.stdDevP_annual * 100, // Show as %
+                y: p.Rp * 100 // Show as %
+            }));
+
+            // Find min/max for chart scale
+            const allRisks = frontierData.map(p => p.stdDevP_annual * 100).concat(customPortfolio.stdDevP_annual * 100);
+            const allReturns = frontierData.map(p => p.Rp * 100).concat(customPortfolio.Rp * 100);
+            
+            const minX = Math.min(...allRisks, calX1 * 100) * 0.9;
+            const maxX = Math.max(...allRisks, calX2 * 100) * 1.1;
+            const minY = Math.min(...allReturns, calY1 * 100) * 0.9;
+            const maxY = Math.max(...allReturns, calY2 * 100) * 1.1;
+
+
+            chartInstance = new Chart(ctx, {
+                type: 'scatter',
+                data: {
+                    datasets: [
+                        {
+                            label: 'Efficient Frontier',
+                            data: frontierPoints,
+                            backgroundColor: 'rgba(29, 78, 216, 0.7)', // Primary color with opacity
+                            borderColor: 'rgba(29, 78, 216, 1)',
+                            borderWidth: 2,
+                            showLine: true,
+                            pointRadius: 3,
+                            fill: false,
+                            tension: 0.1
+                        },
+                        {
+                            label: 'Capital Allocation Line (CAL)',
+                            data: [
+                                { x: calX1 * 100, y: calY1 * 100 },
+                                { x: calX2 * 100, y: calY2 * 100 }
+                            ],
+                            backgroundColor: 'rgba(251, 191, 36, 0.5)',
+                            borderColor: 'rgba(251, 191, 36, 1)', // Secondary (Amber)
+                            borderDash: [5, 5],
+                            showLine: true,
+                            pointRadius: 0,
+                            fill: false,
+                        },
+                        {
+                            label: 'Optimal Portfolio (Max Sharpe)',
+                            data: [{ x: optimalPortfolio.stdDevP_annual * 100, y: optimalPortfolio.Rp * 100 }],
+                            backgroundColor: '#10B981', // Green 500
+                            borderColor: '#10B981',
+                            pointStyle: 'star',
+                            pointRadius: 8,
+                            pointBorderWidth: 2
+                        },
+                        {
+                            label: 'Your Custom Portfolio',
+                            data: [{ x: customPortfolio.stdDevP_annual * 100, y: customPortfolio.Rp * 100 }],
+                            backgroundColor: '#EF4444', // Red 500
+                            borderColor: '#EF4444',
+                            pointRadius: 8,
+                            pointBorderWidth: 2
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            labels: {
+                                color: '#E5E7EB', // Gray 200
+                                usePointStyle: true,
+                            }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    let label = context.dataset.label || '';
+                                    if (label) {
+                                        label += ': ';
+                                    }
+                                    if (context.parsed.y !== null) {
+                                        label += `(Risk: ${context.parsed.x.toFixed(2)}%, Return: ${context.parsed.y.toFixed(2)}%)`;
+                                    }
+                                    return label;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            type: 'linear',
+                            position: 'bottom',
+                            title: {
+                                display: true,
+                                text: 'Annual Portfolio Risk (Std Deviation %)',
+                                color: '#9CA3AF'
+                            },
+                            grid: { color: '#374151' },
+                            ticks: { color: '#9CA3AF' },
+                            min: minX,
+                            max: maxX
+                        },
+                        y: {
+                            title: {
+                                display: true,
+                                text: 'Annual Portfolio Return (%)',
+                                color: '#9CA3AF'
+                            },
+                            grid: { color: '#374151' },
+                            ticks: { color: '#9CA3AF' },
+                            min: minY,
+                            max: maxY
+                        }
+                    }
+                }
+            });
+        };
+
+
+        /** Main function to orchestrate the analysis. */
+        window.startAnalysis = async () => {
+            const file = csvFile.files[0];
+            const w1Percent = parseFloat(weight1Input.value);
+            const w2Percent = parseFloat(weight2Input.value);
+            const R_f_percent = parseFloat(riskFreeRateInput.value);
+
+            if (!file) return showStatus("Please select a CSV file first.", 'error');
+            if (isNaN(w1Percent) || isNaN(w2Percent) || w1Percent < 0 || w1Percent > 100 || Math.abs(w1Percent + w2Percent - 100) > 0.01) {
+                 return showStatus("Invalid weights. Asset 1 + Asset 2 must equal 100%.", 'error');
+            }
+            if (isNaN(R_f_percent) || R_f_percent < 0) {
+                 return showStatus("Invalid Risk-Free Rate. Must be a non-negative number.", 'error');
+            }
+
+            const w1 = w1Percent / 100;
+            const w2 = w2Percent / 100;
+            const R_f_annual = R_f_percent / 100;
+
+            showStatus("Reading file and calculating returns...", 'info');
+            analyzeButton.disabled = true;
+
+            try {
+                const reader = new FileReader();
+                reader.onload = async (event) => {
+                    try {
+                        const csvText = event.target.result;
+                        const { returns, headers } = parseCSV(csvText);
+
+                        if (returns.asset1.length === 0) {
+                            throw new Error("Could not extract enough valid daily returns from the data. Check your price columns and ensure no commas are present in numbers.");
+                        }
+
+                        showStatus(`Successfully parsed ${returns.asset1.length} daily return periods. Starting optimization and analysis...`, 'info');
+
+                        // 1. Descriptive Stats
+                        const descriptiveStats = calculateDescriptiveStats(returns);
+                        displayDescriptiveStats(descriptiveStats, headers);
+
+                        // 2. Specific Portfolio Table (15 points)
+                        const specificPortfolios = calculateSpecificPortfolios(returns, descriptiveStats, R_f_annual);
+                        displaySpecificPortfolios(specificPortfolios);
+
+                        // 3. Efficient Frontier & Optimal Portfolio (101 points for smooth curve)
+                        const { points, optimalPortfolio } = calculateEfficientFrontier(returns, descriptiveStats, R_f_annual);
+
+                        // 4. Custom Portfolio Metrics (using user-defined weights)
+                        const customPortfolio = generatePortfolioPoint(w1, returns.asset1, returns.asset2, returns.market, descriptiveStats, R_f_annual);
+                        displayPortfolioMetrics(customPortfolio);
+                        
+                        // 5. Graphing
+                        renderChart(points, optimalPortfolio, customPortfolio, R_f_annual);
+
+                        showStatus("Full Optimization & Analysis Complete! Scroll down to see the results.", 'success');
+
+                    } catch (error) {
+                        console.error(error);
+                        showStatus(`Analysis Error: ${error.message}`, 'error');
+                        initialState.style.display = 'block';
+                        descriptiveStatsDiv.style.display = 'none';
+                        portfolioAnalysisDiv.style.display = 'none';
+                        optimizationGraphDiv.style.display = 'none';
+                        specificPortfoliosTableDiv.style.display = 'none';
+                    } finally {
+                        analyzeButton.disabled = false;
+                    }
+                };
+                reader.onerror = () => {
+                    showStatus("File reading failed.", 'error');
+                    analyzeButton.disabled = false;
+                };
+
+                reader.readAsText(file);
+
+            } catch (error) {
+                console.error(error);
+                showStatus(`General Error: ${error.message}`, 'error');
+                analyzeButton.disabled = false;
+            }
+        };
+
+        // Initialize weight calculation on load
+        window.onload = () => updateWeight2(weight1Input.value);
+
+    </script>
+</body>
+</html>
